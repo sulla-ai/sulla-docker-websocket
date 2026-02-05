@@ -1,104 +1,181 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>WebSocket Test</title>
+    <meta charset="UTF-8">
+    <title>Multi-Channel WebSocket Test</title>
     <style>
-        body { font-family: sans-serif; max-width: 800px; margin: 50px auto; padding: 20px; }
-        #log { border: 1px solid #ccc; height: 300px; overflow-y: auto; padding: 10px; margin: 10px 0; background: #f5f5f5; }
-        .message { margin: 5px 0; padding: 5px; border-radius: 3px; }
-        .sent { background: #e3f2fd; }
-        .received { background: #e8f5e9; }
-        .error { background: #ffebee; color: #c62828; }
-        .system { background: #fff3e0; font-style: italic; }
-        input[type="text"] { width: 70%; padding: 10px; }
-        button { padding: 10px 20px; margin-left: 10px; cursor: pointer; }
-        .controls { margin: 20px 0; }
+        body { font-family: sans-serif; max-width: 1100px; margin: 40px auto; padding: 20px; background: #f9f9f9; }
+        .container { display: flex; gap: 30px; }
+        .panel { flex: 1; border: 1px solid #ccc; padding: 20px; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        h2 { margin-top: 0; color: #333; }
+        #log1, #log2 { border: 1px solid #ddd; height: 380px; overflow-y: auto; padding: 12px; background: #fafafa; margin: 15px 0; border-radius: 4px; }
+        .msg { margin: 6px 0; padding: 9px; border-radius: 5px; font-size: 14px; line-height: 1.4; }
+        .sent     { background: #e3f2fd; border-left: 4px solid #2196f3; }
+        .received { background: #e8f5e8; border-left: 4px solid #4caf50; }
+        .system   { background: #fff8e1; font-style: italic; color: #555; }
+        .error    { background: #ffebee; color: #c62828; border-left: 4px solid #f44336; }
+        input { flex: 1; padding: 12px; font-size: 15px; border: 1px solid #ccc; border-radius: 4px; }
+        button { padding: 12px 20px; font-size: 15px; cursor: pointer; border: none; border-radius: 4px; margin-left: 8px; }
+        button.connect { background: #4caf50; color: white; }
+        button.disconnect { background: #f44336; color: white; }
+        button.send { background: #2196f3; color: white; }
+        button:hover { opacity: 0.9; }
+        select { padding: 12px; font-size: 15px; border: 1px solid #ccc; border-radius: 4px; margin-right: 8px; }
+        .status { font-weight: bold; font-size: 16px; margin-left: 15px; }
+        .green  { color: #2e7d32; }
+        .red    { color: #d32f2f; }
     </style>
 </head>
 <body>
-    <h1>WebSocket Echo Test</h1>
-    <div class="controls">
-        <button id="connect">Connect</button>
-        <button id="disconnect" disabled>Disconnect</button>
-        <span id="status">Disconnected</span>
+    <h1>Multi-Channel WebSocket Test (port 8080)</h1>
+    <p>Use different or same channels in each panel to verify broadcast & isolation. Messages reach all subscribers of the channel.</p>
+
+    <div class="container">
+        <!-- Panel 1 -->
+        <div class="panel">
+            <h2>Channel 1</h2>
+            <div style="margin-bottom: 15px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <select id="channel1">
+                    <option value="chat-controller">chat-controller</option>
+                    <option value="chat-controller-backend" selected>chat-controller-backend</option>
+                    <option value="test-channel">test-channel</option>
+                </select>
+                <button id="connect1" class="connect">Connect</button>
+                <button id="disconnect1" class="disconnect" disabled>Disconnect</button>
+                <span id="status1" class="status red">Disconnected</span>
+            </div>
+            <div style="margin: 15px 0; display: flex; align-items: center;">
+                <input type="text" id="message1" placeholder="Type message & press Enter or click Send" disabled>
+                <button id="send1" class="send" disabled>Send</button>
+            </div>
+            <div id="log1"></div>
+        </div>
+
+        <!-- Panel 2 -->
+        <div class="panel">
+            <h2>Channel 2</h2>
+            <div style="margin-bottom: 15px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <select id="channel2">
+                    <option value="chat-controller" selected>chat-controller</option>
+                    <option value="chat-controller-backend">chat-controller-backend</option>
+                    <option value="test-channel">test-channel</option>
+                </select>
+                <button id="connect2" class="connect">Connect</button>
+                <button id="disconnect2" class="disconnect" disabled>Disconnect</button>
+                <span id="status2" class="status red">Disconnected</span>
+            </div>
+            <div style="margin: 15px 0; display: flex; align-items: center;">
+                <input type="text" id="message2" placeholder="Type message & press Enter or click Send" disabled>
+                <button id="send2" class="send" disabled>Send</button>
+            </div>
+            <div id="log2"></div>
+        </div>
     </div>
-    <div>
-        <input type="text" id="message" placeholder="Type a message..." disabled>
-        <button id="send" disabled>Send</button>
-    </div>
-    <div id="log"></div>
 
     <script>
-        const wsUrl = 'ws://localhost:8080/';
-        let ws = null;
+        const WS_URL = 'ws://localhost:8080/';
+        const connections = new Map(); // panelKey → { ws, log, status, channel }
 
-        const connectBtn = document.getElementById('connect');
-        const disconnectBtn = document.getElementById('disconnect');
-        const sendBtn = document.getElementById('send');
-        const messageInput = document.getElementById('message');
-        const statusSpan = document.getElementById('status');
-        const logDiv = document.getElementById('log');
-
-        function log(msg, type = 'system') {
-            const div = document.createElement('div');
-            div.className = `message ${type}`;
-            div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-            logDiv.appendChild(div);
-            logDiv.scrollTop = logDiv.scrollHeight;
+        function createLogger(logEl) {
+            return (text, cls = 'system') => {
+                const div = document.createElement('div');
+                div.className = `msg ${cls}`;
+                div.innerHTML = `<small>[${new Date().toLocaleTimeString()}]</small> ${text}`;
+                logEl.appendChild(div);
+                logEl.scrollTop = logEl.scrollHeight;
+            };
         }
 
-        connectBtn.onclick = () => {
-            log('Connecting to ' + wsUrl + '...');
-            ws = new WebSocket(wsUrl);
+        function connect(panelNum, channel, log, status) {
+            log(`Connecting to channel: ${channel}...`);
+            const ws = new WebSocket(WS_URL);
 
             ws.onopen = () => {
-                log('Connected!', 'system');
-                statusSpan.textContent = 'Connected';
-                statusSpan.style.color = 'green';
-                connectBtn.disabled = true;
-                disconnectBtn.disabled = false;
-                sendBtn.disabled = false;
-                messageInput.disabled = false;
+                ws.send(JSON.stringify({ type: 'subscribe', channel }));
+                log(`Subscribed to ${channel}`, 'system');
+                status.textContent = 'Connected';
+                status.className = 'status green';
+
+                connections.set(`panel${panelNum}`, { ws, log, status, channel });
+
+                document.getElementById(`message${panelNum}`).disabled = false;
+                document.getElementById(`send${panelNum}`).disabled = false;
+                document.getElementById(`message${panelNum}`).focus();
             };
 
             ws.onmessage = (e) => {
-                log('Received: ' + e.data, 'received');
+                let data;
+                try {
+                    data = JSON.parse(e.data);
+                    log(`Received on ${channel}: ${JSON.stringify(data, null, 2)}`, 'received');
+                } catch {
+                    log(`Received raw: ${e.data}`, 'received');
+                }
             };
 
-            ws.onerror = (e) => {
-                log('Error: ' + e, 'error');
-            };
-
+            ws.onerror = (e) => log(`Error: ${e}`, 'error');
             ws.onclose = () => {
                 log('Disconnected', 'system');
-                statusSpan.textContent = 'Disconnected';
-                statusSpan.style.color = 'red';
-                connectBtn.disabled = false;
-                disconnectBtn.disabled = true;
-                sendBtn.disabled = true;
-                messageInput.disabled = true;
+                status.textContent = 'Disconnected';
+                status.className = 'status red';
+                connections.delete(`panel${panelNum}`);
+
+                document.getElementById(`message${panelNum}`).disabled = true;
+                document.getElementById(`send${panelNum}`).disabled = true;
             };
+        }
+
+        function send(panelNum, text) {
+            const key = `panel${panelNum}`;
+            const conn = connections.get(key);
+            if (!conn || !text.trim()) return;
+
+            const payload = {
+                type: 'user_message',
+                channel: conn.channel,
+                data: text.trim(),
+                timestamp: Date.now()
+            };
+            conn.ws.send(JSON.stringify(payload));
+            conn.log(`Sent: ${text}`, 'sent');
+        }
+
+        // Panel 1
+        const log1 = createLogger(document.getElementById('log1'));
+        const status1 = document.getElementById('status1');
+        document.getElementById('connect1').onclick = () => {
+            const ch = document.getElementById('channel1').value;
+            connect(1, ch, log1, status1);
+        };
+        document.getElementById('disconnect1').onclick = () => {
+            connections.get('panel1')?.ws?.close();
+        };
+        document.getElementById('send1').onclick = () => {
+            const text = document.getElementById('message1').value;
+            send(1, text);
+            document.getElementById('message1').value = '';
+        };
+        document.getElementById('message1').onkeypress = e => {
+            if (e.key === 'Enter') document.getElementById('send1').click();
         };
 
-        disconnectBtn.onclick = () => {
-            if (ws) {
-                ws.close();
-            }
+        // Panel 2
+        const log2 = createLogger(document.getElementById('log2'));
+        const status2 = document.getElementById('status2');
+        document.getElementById('connect2').onclick = () => {
+            const ch = document.getElementById('channel2').value;
+            connect(2, ch, log2, status2);
         };
-
-        sendBtn.onclick = () => {
-            const msg = messageInput.value;
-            if (msg && ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(msg);
-                log('Sent: ' + msg, 'sent');
-                messageInput.value = '';
-            }
+        document.getElementById('disconnect2').onclick = () => {
+            connections.get('panel2')?.ws?.close();
         };
-
-        messageInput.onkeypress = (e) => {
-            if (e.key === 'Enter') {
-                sendBtn.onclick();
-            }
+        document.getElementById('send2').onclick = () => {
+            const text = document.getElementById('message2').value;
+            send(2, text);
+            document.getElementById('message2').value = '';
+        };
+        document.getElementById('message2').onkeypress = e => {
+            if (e.key === 'Enter') document.getElementById('send2').click();
         };
     </script>
 </body>

@@ -1,15 +1,12 @@
-FROM alpine
+FROM node:20-alpine
 
-# Download and install websocketd binary
-RUN apk add --no-cache wget unzip && \
-    wget -q -O /tmp/websocketd.zip https://github.com/joewalnes/websocketd/releases/download/v0.4.1/websocketd-0.4.1-linux_amd64.zip && \
-    unzip -q /tmp/websocketd.zip -d /tmp && \
-    mv /tmp/websocketd /usr/local/bin/websocketd && \
-    chmod +x /usr/local/bin/websocketd && \
-    rm -rf /tmp/websocketd.zip && \
-    apk del wget unzip
+WORKDIR /app
 
-# Create www directory for static files
-RUN mkdir -p /www
+COPY package*.json ./
+RUN npm install ws express
 
-CMD ["websocketd", "--port=8080", "--staticdir=/www", "cat"]
+COPY server.js .
+COPY www ./www
+EXPOSE 8080
+
+CMD ["node", "server.js"]

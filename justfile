@@ -2,80 +2,67 @@
 IMAGE_NAME := "sulla-websocket"
 DOCKER_USER := "byrdziak"
 
-# Default: show help and list all commands
+# Default: show help
 default:
-    @echo "WebSocket Echo Server - Docker Commands"
-    @echo "========================================"
-    @echo ""
-    @just --list --unsorted
+	@just --list --unsorted
 
-# Build the Docker image
+# Build image
 build:
-    docker build -t {{IMAGE_NAME}}:latest .
+	docker build -t {{IMAGE_NAME}}:latest .
 
-# Run the container locally
+# Run locally (maps host 8080 → container 8080)
 run:
-    docker run -d -p 8080:8080 --name websocketd-echo {{IMAGE_NAME}}:latest
+	docker run -d -p 8080:8080 --name ws-broadcast {{IMAGE_NAME}}:latest
 
-# Run with a local www directory mounted
+# Run with volume if you add static files later
 run-with-www:
-    docker run -d -p 8080:8080 -v $(pwd)/www:/www --name websocketd-echo {{IMAGE_NAME}}:latest
+	docker run -d -p 8080:8080 -v $(pwd)/www:/app/www --name ws-broadcast {{IMAGE_NAME}}:latest
 
-# Test the WebSocket endpoint
+# Test broadcast (use websocat or your HTML tester)
 test:
-    #!/usr/bin/env bash
-    echo "Testing WebSocket connection..."
-    which websocat > /dev/null 2>&1 || echo "Install websocat: cargo install websocat"
-    echo "Send a message and see the echo:"
-    websocat ws://localhost:8080/ || echo "WebSocket test failed - is the container running?"
+	#!/usr/bin/env bash
+	echo "Testing broadcast server..."
+	which websocat >/dev/null 2>&1 || echo "Install websocat: cargo install websocat"
+	echo "Connect & send → open second terminal/tab and connect again to verify broadcast"
+	websocat ws://localhost:8080/
 
-# Test with curl (HTTP check)
+# Quick HTTP check (ws lib doesn't serve HTTP, so expect connection refused or empty)
 test-http:
-    curl -s http://localhost:8080/ || echo "HTTP check failed - is the container running?"
+	curl -s http://localhost:8080/ || echo "No HTTP endpoint (normal for pure WS)"
 
-# Stop the running container
-stop:
-    docker stop websocketd-echo || true
-    docker rm websocketd-echo || true
-
-# Restart the container (use 'build' to rebuild, 'www' to mount www directory)
-restart args="":
-    #!/usr/bin/env bash
-    just stop
-    if [[ "{{args}}" == *"build"* ]]; then
-        echo "Rebuilding image..."
-        just build
-    fi
-    if [[ "{{args}}" == *"www"* ]]; then
-        just run-with-www
-    else
-        just run
-    fi
-
-# View container logs
+# Logs
 logs:
-    docker logs -f websocketd-echo
+	docker logs -f ws-broadcast
 
-# Login to Docker Hub
+# Stop & remove
+stop:
+	docker stop ws-broadcast || true
+	docker rm ws-broadcast || true
+
+# Restart (with optional build)
+restart args="":
+	#!/usr/bin/env bash
+	just stop
+	[[ "{{args}}" == *"build"* ]] && just build
+	just run
+
+# Docker Hub push flow
 login:
-    docker login
+	docker login
 
-# Tag image for Docker Hub
 tag:
-    docker tag {{IMAGE_NAME}}:latest {{DOCKER_USER}}/{{IMAGE_NAME}}:latest
+	docker tag {{IMAGE_NAME}}:latest {{DOCKER_USER}}/{{IMAGE_NAME}}:latest
 
-# Push to Docker Hub
 push: tag
-    docker push {{DOCKER_USER}}/{{IMAGE_NAME}}:latest
+	docker push {{DOCKER_USER}}/{{IMAGE_NAME}}:latest
 
-# Build and push in one command
 build-and-push: build login push
-    echo "Image built and pushed to {{DOCKER_USER}}/{{IMAGE_NAME}}:latest"
+	@echo "Pushed {{DOCKER_USER}}/{{IMAGE_NAME}}:latest"
 
-# Clean up
+# Clean
 clean:
-    docker stop websocketd-echo 2>/dev/null || true
-    docker rm websocketd-echo 2>/dev/null || true
-    docker rmi {{IMAGE_NAME}}:latest 2>/dev/null || true
-    docker rmi {{DOCKER_USER}}/{{IMAGE_NAME}}:latest 2>/dev/null || true
-    echo "Cleaned up containers and images"
+	docker stop ws-broadcast 2>/dev/null || true
+	docker rm ws-broadcast 2>/dev/null || true
+	docker rmi {{IMAGE_NAME}}:latest 2>/dev/null || true
+	docker rmi {{DOCKER_USER}}/{{IMAGE_NAME}}:latest 2>/dev/null || true
+	@echo "Cleaned"

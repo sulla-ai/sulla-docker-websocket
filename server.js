@@ -24,11 +24,26 @@ wss.on('connection', (ws) => {
         return;
       }
 
+      // Client-to-client ack — just absorb, don't broadcast
+      if (msg.type === 'ack') {
+        return;
+      }
+
       // Normal message: require channel
       const channel = msg.channel;
       if (!channel) {
         ws.send(JSON.stringify({ error: 'Missing channel' }));
         return;
+      }
+
+      // Server ack: tell the sender we received the message
+      if (msg.id) {
+        ws.send(JSON.stringify({
+          type: 'ack',
+          originalId: msg.id,
+          channel: channel,
+          timestamp: Date.now(),
+        }));
       }
 
       console.log(`Received on ${channel}:`, msg);
